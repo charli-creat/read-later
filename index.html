@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>稍后读</title>
+    <style>
+        /* ===== 全局样式 ===== */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, "Microsoft YaHei", sans-serif;
+            background: #f0f2f5;
+            color: #333;
+        }
+
+        /* ===== 顶部栏 ===== */
+        header {
+            background: #1a5f9e;
+            color: white;
+            padding: 20px;
+            text-align: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        }
+        header h1 { font-size: 24px; }
+        header p { font-size: 14px; opacity: 0.85; margin-top: 4px; }
+
+        /* ===== 主容器 ===== */
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        /* ===== 输入区域 ===== */
+        .input-section {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 24px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .input-section input,
+        .input-section textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 15px;
+            margin-bottom: 12px;
+            font-family: inherit;
+        }
+        .input-section textarea {
+            min-height: 100px;
+            resize: vertical;
+        }
+        .input-section input:focus,
+        .input-section textarea:focus {
+            outline: none;
+            border-color: #1a5f9e;
+        }
+        .btn-save {
+            width: 100%;
+            padding: 14px;
+            background: #1a5f9e;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn-save:hover { background: #164d80; }
+        .btn-save:disabled { background: #ccc; cursor: not-allowed; }
+
+        /* ===== 文章卡片 ===== */
+        .article-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            position: relative;
+        }
+        .article-card .url {
+            color: #1a5f9e;
+            text-decoration: none;
+            font-size: 15px;
+            word-break: break-all;
+            display: block;
+        }
+        .article-card .url:hover { text-decoration: underline; }
+        .article-card .content {
+            margin-top: 10px;
+            font-size: 14px;
+            line-height: 1.7;
+            color: #555;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .article-card .time {
+            margin-top: 10px;
+            font-size: 12px;
+            color: #999;
+        }
+        .article-card .btn-delete {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            background: none;
+            border: none;
+            color: #ccc;
+            cursor: pointer;
+            font-size: 18px;
+        }
+        .article-card .btn-delete:hover { color: #e74c3c; }
+
+        /* ===== 空状态 ===== */
+        .empty {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+
+        /* ===== 提示消息 ===== */
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .toast.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>📚 稍后读</h1>
+        <p>保存文章，随时阅读</p>
+    </header>
+
+    <div class="container">
+        <!-- ===== 输入区域 ===== -->
+        <div class="input-section">
+            <input type="text" id="urlInput" placeholder="粘贴文章链接（可选）">
+            <textarea id="contentInput" placeholder="粘贴文章内容或笔记（可选）"></textarea>
+            <button class="btn-save" onclick="saveArticle()">保存</button>
+        </div>
+
+        <!-- ===== 文章列表 ===== -->
+        <div id="articleList">
+            <div class="empty">加载中...</div>
+        </div>
+    </div>
+
+    <!-- ===== 提示消息 ===== -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // 页面加载时，自动获取已保存的文章列表
+        window.addEventListener('load', loadArticles);
+
+        // ===== 获取所有文章 =====
+        async function loadArticles() {
+            try {
+                const response = await fetch('/api/articles');
+                const articles = await response.json();
+                renderArticles(articles);
+            } catch (error) {
+                document.getElementById('articleList').innerHTML =
+                    '<div class="empty">加载失败，请检查后端服务是否启动</div>';
+            }
+        }
+
+        // ===== 渲染文章列表到页面 =====
+        function renderArticles(articles) {
+            const list = document.getElementById('articleList');
+            if (articles.length === 0) {
+                list.innerHTML =
+                    '<div class="empty">还没有保存任何文章，试试在上面粘贴一个链接吧</div>';
+                return;
+            }
+            list.innerHTML = articles.map(a => `
+                <div class="article-card">
+                    <button class="btn-delete" onclick="deleteArticle(${a.id})">×</button>
+                    ${a.url ? `<a href="${a.url}" target="_blank" class="url">${a.url}</a>` : ''}
+                    ${a.content ? `<div class="content">${escapeHtml(a.content)}</div>` : ''}
+                    <div class="time">${a.created_at}</div>
+                </div>
+            `).join('');
+        }
+
+        // ===== 保存新文章 =====
+        async function saveArticle() {
+            const url = document.getElementById('urlInput').value.trim();
+            const content = document.getElementById('contentInput').value.trim();
+
+            // 两个都为空就不保存
+            if (!url && !content) {
+                showToast('请至少填写链接或内容');
+                return;
+            }
+
+            const btn = document.querySelector('.btn-save');
+            btn.disabled = true;
+            btn.textContent = '保存中...';
+
+            try {
+                await fetch('/api/articles', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url, content })
+                });
+
+                // 清空输入框
+                document.getElementById('urlInput').value = '';
+                document.getElementById('contentInput').value = '';
+                showToast('保存成功！');
+                loadArticles(); // 刷新列表
+            } catch (error) {
+                showToast('保存失败，请重试');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '保存';
+            }
+        }
+
+        // ===== 删除文章 =====
+        async function deleteArticle(id) {
+            await fetch(`/api/articles/${id}`, { method: 'DELETE' });
+            loadArticles();
+            showToast('已删除');
+        }
+
+        // ===== 显示提示消息 =====
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+
+        // ===== 防止XSS：转义HTML特殊字符 =====
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
